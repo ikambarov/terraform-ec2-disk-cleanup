@@ -1,0 +1,70 @@
+#!/bin/bash
+set -euxo pipefail
+
+systemctl mask tmp.mount || true
+systemctl disable tmp.mount || true
+systemctl daemon-reload || true
+
+if [ "$(findmnt -n -o FSTYPE --target /tmp 2>/dev/null || true)" = "tmpfs" ]; then
+  systemctl stop tmp.mount || true
+  umount /tmp || umount -l /tmp || true
+fi
+
+mkdir -p /tmp
+chmod 1777 /tmp
+
+dnf install -y amazon-cloudwatch-agent lsof psmisc || dnf install -y https://s3.amazonaws.com/amazoncloudwatch-agent/amazon_linux/amd64/latest/amazon-cloudwatch-agent.rpm lsof psmisc
+dnf install -y amazon-ssm-agent || dnf install -y https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/linux_amd64/amazon-ssm-agent.rpm || true
+
+systemctl enable --now amazon-ssm-agent
+
+mkdir -p /opt/aws/amazon-cloudwatch-agent/etc
+
+cat >/opt/aws/amazon-cloudwatch-agent/etc/cloudwatch-agent.json <<'CWAGENT_CONFIG'
+{
+  "agent": {
+    "metrics_collection_interval": ${metrics_collection_interval},
+    "region": "${aws_region}",
+    "run_as_user": "root"
+  },
+  "metrics": {
+    "namespace": "CWAgent",
+    "append_dimensions": {
+      "InstanceId": "$${aws:InstanceId}"
+    },
+    "aggregation_dimensions": [
+      [
+        "InstanceId",
+        "path"
+      ]
+    ],
+    "metrics_collected": {
+      "disk": {
+        "measurement": [
+          "used_percent"
+        ],
+        "metrics_collection_interval": ${metrics_collection_interval},
+        "resources": [
+          "/"
+        ],
+        "drop_device": true,
+        "ignore_file_system_types": [
+          "devtmpfs",
+          "overlay",
+          "squashfs",
+          "sysfs",
+          "tmpfs"
+        ]
+      }
+    }
+  }
+}
+CWAGENT_CONFIG
+
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config \
+  -m ec2 \
+  -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/cloudwatch-agent.json
+
+systemctl enable amazon-cloudwatch-agent
