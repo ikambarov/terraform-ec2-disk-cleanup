@@ -2,6 +2,8 @@
 
 This Terraform stack creates a small EC2 target instance in the account’s default VPC, installs and starts the SSM Agent and CloudWatch Agent, creates CloudWatch alarms for root disk usage, and sets up EventBridge to invoke disk cleanup Lambda function that cleans up disk space and sends notifications through SNS.
 
+![architecture](attachments/image.png)
+
 ## Lambda Package
 
 This repo includes the packaged Lambda at:
